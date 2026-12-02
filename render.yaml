@@ -17,7 +17,7 @@ services:
     name: dbmci-crm
     runtime: python
     region: singapore
-    plan: starter
+    plan: 0.5c-512mb
     buildCommand: pip install -r requirements.txt
     preDeployCommand: flask --app wsgi db upgrade
     startCommand: gunicorn wsgi:app --workers 2 --threads 4 --timeout 120
@@ -38,7 +38,7 @@ services:
     name: dbmci-sheet-sync
     runtime: python
     region: singapore
-    plan: starter
+    plan: 0.5c-512mb
     schedule: "30 4 * * *"
     buildCommand: pip install -r requirements.txt
     startCommand: flask --app wsgi sync
@@ -54,7 +54,7 @@ services:
     name: dbmci-ai-summary
     runtime: python
     region: singapore
-    plan: starter
+    plan: 0.5c-512mb
     schedule: "30 13 * * *"
     buildCommand: pip install -r requirements.txt
     startCommand: flask --app wsgi ai-summary
@@ -68,6 +68,6 @@ services:
 databases:
   - name: dbmci-crm-db
     region: singapore
-    plan: basic-256mb
+    plan: 0.1c-256mb
     databaseName: dbmci_crm
     user: dbmci
