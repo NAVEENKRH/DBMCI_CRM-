@@ -30,10 +30,35 @@ def _send_once(to, subject, body, calendar=None):
         # text/calendar alternative is what makes Gmail / Google Calendar treat it as an invite
         msg.add_alternative(ics, subtype="calendar", params={"method": method})
         msg.add_attachment(ics.encode(), maintype="application", subtype="ics", filename="invite.ics")
-    with smtplib.SMTP(c["SMTP_HOST"], c["SMTP_PORT"], timeout=20) as s:
-        s.starttls(context=ssl.create_default_context())
-        s.login(c["SMTP_USER"], c["SMTP_APP_PASSWORD"])
-        s.send_message(msg)
+    user = c["SMTP_USER"].strip()
+    password = c["SMTP_APP_PASSWORD"].replace(" ", "").strip()  # Google shows app passwords in groups of 4
+    errors = []
+    # Try STARTTLS on 587 first, then SSL on 465 (some hosts close one of the two).
+    for mode, port in (("starttls", 587), ("ssl", 465)):
+        step = "connect"
+        try:
+            ctx = ssl.create_default_context()
+            if mode == "ssl":
+                server = smtplib.SMTP_SSL(c["SMTP_HOST"], port, timeout=20, context=ctx)
+            else:
+                server = smtplib.SMTP(c["SMTP_HOST"], port, timeout=20)
+            with server as s:
+                if mode == "starttls":
+                    step = "starttls"
+                    s.ehlo()
+                    s.starttls(context=ctx)
+                    s.ehlo()
+                step = "login"
+                s.login(user, password)
+                step = "send"
+                s.send_message(msg)
+            return
+        except smtplib.SMTPAuthenticationError as e:
+            raise RuntimeError(f"Gmail rejected the login for {user} (check SMTP_USER and the app password): "
+                               f"{e.smtp_code} {e.smtp_error.decode(errors='ignore')[:120]}") from e
+        except Exception as e:  # noqa: BLE001
+            errors.append(f"port {port} at {step}: {type(e).__name__}: {e}")
+    raise RuntimeError(" | ".join(errors))
 
 
 def send_email(to, subject, body, kind, lead_id=None, commit=True, calendar=None):

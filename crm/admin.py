@@ -198,3 +198,18 @@ def import_history_route():
     flash(f"Imported past call work for {stats['updated']} leads. {stats['not_found']} rows had no matching lead "
           f"(run Pull now first), {stats['already_imported']} were already imported.")
     return redirect(url_for(".settings_page"))
+
+
+@bp.post("/settings/test-email")
+@full_access_required
+def test_email():
+    from .mailer import send_email
+    ok = send_email(g.user.email, "DBMCI CRM test email",
+                    "If you can read this, the CRM can send reminder and calendar emails.", kind="test")
+    if ok:
+        flash(f"Test email sent to {g.user.email}. Check the inbox (and Spam).")
+    else:
+        from .models import EmailLog
+        last = db.session.execute(select(EmailLog).order_by(EmailLog.id.desc()).limit(1)).scalar_one()
+        flash(f"Test email failed: {last.error}", "error")
+    return redirect(url_for(".settings_page"))
