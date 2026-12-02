@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% block title %}AI Insights · DBMCI CRM{% endblock %}
+{% block main %}
+<div class="page" style="display:flex;flex-direction:column;gap:18px;max-width:1180px">
+  <div><h1>AI Insights</h1><p class="muted" style="margin:6px 0 0">Ask about the pipeline in plain English, and see what leads keep saying on calls. Phone numbers and emails are never sent to the AI.</p></div>
+
+  <div style="display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:18px;align-items:start">
+    <section class="section">
+      <h2>Ask the CRM</h2>
+      <div id="chat" class="chat">
+        <div class="a">Try: <i>“Who has the most overdue follow-ups?”</i>, <i>“How many Page Landing leads came this week and how many are still untouched?”</i>, <i>“Which agent closed the most this month?”</i> or <i>“Show leads that enquired more than twice.”</i></div>
+      </div>
+      <form hx-post="{{ url_for('ai.ask') }}" hx-target="#chat" hx-swap="beforeend" hx-on::after-request="if(event.detail.successful){this.reset();document.getElementById('chat').lastElementChild.scrollIntoView({block:'nearest'})}" style="display:flex;gap:8px">
+        <input type="text" name="q" required placeholder="Ask a question…" aria-label="Question" autocomplete="off">
+        <button class="btn primary">Ask <span class="spin"></span></button>
+      </form>
+    </section>
+
+    <section class="section">
+      <div class="bar"><h2>Objections &amp; patterns</h2></div>
+      <form method="post" action="{{ url_for('ai.summary') }}" style="display:flex;gap:8px;align-items:end;flex-wrap:wrap" onsubmit="this.querySelector('button').disabled=true;this.querySelector('.spin').style.display='inline-block'">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <label class="field" style="width:150px">From<input type="date" name="from"></label>
+        <label class="field" style="width:150px">To<input type="date" name="to" value="{{ today }}"></label>
+        <button class="btn soft">{{ icon('spark', 16) }} Generate summary <span class="spin"></span></button>
+      </form>
+      <div class="small muted">Leave “From” empty for the last 7 days. A summary is also made automatically every evening at 7 PM.</div>
+      {% if current %}
+        {% set c = current.content %}
+        <div style="border-top:1px solid #EEF0F3;padding-top:14px;display:flex;flex-direction:column;gap:14px">
+          <div class="small muted">{{ current.date_from.strftime('%-d %b') }} – {{ current.date_to.strftime('%-d %b %Y') }} · {{ current.remark_count }} remarks · made {{ current.created_at|when }}</div>
+          <div class="note" style="font-size:14px"><b>{{ c.headline }}</b></div>
+          <div>
+            <div style="font-weight:700;margin-bottom:8px">Top objections</div>
+            {% for o in c.top_objections %}
+            <div style="border:1px solid #E6E8EC;border-radius:10px;padding:12px 14px;margin-bottom:8px">
+              <div style="display:flex;justify-content:space-between;gap:8px"><b>{{ loop.index }}. {{ o.objection }}</b><span class="badge b-blue tn">{{ o.count }} lead{{ '' if o.count == 1 else 's' }}</span></div>
+              {% for e in o.examples %}<div class="small muted" style="margin-top:4px">“{{ e }}”</div>{% endfor %}
+              <ul style="margin:8px 0 0;padding-left:18px;font-size:13px">{% for t in o.talking_points %}<li>{{ t }}</li>{% endfor %}</ul>
+            </div>
+            {% else %}<div class="muted">No clear objections in this period.</div>{% endfor %}
+          </div>
+          {% if c.loss_reasons %}<div><div style="font-weight:700;margin-bottom:6px">Why leads were lost</div>
+            {% for r in c.loss_reasons %}<div style="display:flex;justify-content:space-between;font-size:13px;padding:4px 0;border-bottom:1px solid #F1F2F5"><span>{{ r.reason }}</span><span class="tn">{{ r.count }}</span></div>{% endfor %}</div>{% endif %}
+          {% if c.at_risk %}<div><div style="font-weight:700;margin-bottom:6px">Leads at risk</div>
+            {% for r in c.at_risk %}<div style="font-size:13px;padding:4px 0"><a href="{{ url_for('leads.index', view='all', lead=r.lead_id) }}"><b>{{ r.name }}</b></a> — {{ r.why }}</div>{% endfor %}</div>{% endif %}
+        </div>
+      {% else %}
+        <div class="empty" style="padding:28px 10px"><b>No summary yet</b>Generate one once agents have logged some call remarks.</div>
+      {% endif %}
+      {% if summaries|length > 1 %}
+      <div class="small muted">Earlier: {% for s in summaries %}<a href="{{ url_for('ai.insights', summary=s.id) }}" style="{{ 'font-weight:700' if current and s.id == current.id }}">{{ s.date_to.strftime('%-d %b') }}</a>{{ ' · ' if not loop.last }}{% endfor %}</div>
+      {% endif %}
+      {% if tags %}<div><div style="font-weight:700;margin-bottom:6px">Objection tags on open leads (from AI fill)</div><div class="tagrow">{% for t, n in tags %}<span class="badge b-grey">{{ t|replace('_', ' ') }} · {{ n }}</span>{% endfor %}</div></div>{% endif %}
+    </section>
+  </div>
+</div>
+{% endblock %}

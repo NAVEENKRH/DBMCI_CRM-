@@ -1,0 +1,122 @@
+{% extends "base.html" %}
+{% block title %}Leads · DBMCI CRM{% endblock %}
+{% macro keep(exclude) -%}
+{% for k, vals in request.args.lists() if k not in exclude and k not in ('page', 'lead') %}{% for v in vals %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}{% endfor %}
+{%- endmacro %}
+{% block main %}
+<div class="bar">
+  <h1>Leads</h1>
+  {% if last_sync %}<span class="muted" style="font-size:13px">Last sync {{ last_sync.finished_at|when }} · {{ last_sync.stats.get('new_leads', 0) }} new</span>{% endif %}
+  {% if demo_mask %}<span class="demo-badge">Demo mask ON</span>{% endif %}
+  <div class="grow"></div>
+  <form class="search" method="get" role="search">
+    {{ icon('search', 16, '#5F6675') }}
+    {{ keep(['q']) }}
+    <input type="search" name="q" value="{{ request.args.get('q', '') }}" placeholder="Search name, phone or email" aria-label="Search leads">
+  </form>
+  <a class="btn" href="{{ url_for('leads.new') }}">{{ icon('plus') }} Add lead</a>
+  <button class="btn primary" data-dial-list="{{ url_for('leads.dial_list', **request.args.to_dict(flat=False)) }}" title="Copies every lead in this view as 'Name - number', one per line">
+    {{ icon('copy', 16, '#fff') }} Copy dial list · <span class="tn">{{ total }}</span>
+  </button>
+</div>
+
+<div class="bar" style="gap:0">
+  <div class="tabs grow" role="tablist">
+    {% for key, _ in views %}
+    <a role="tab" aria-selected="{{ 'true' if view == key else 'false' }}" class="{{ 'on' if view == key }}"
+       href="{{ url_for('leads.index', view=key, owner=owner_param or None) }}">{{ labels[key] }}<span class="count tn {{ 'warn' if key == 'overdue' and counts[key] }}">{{ '{:,}'.format(counts[key]) }}</span></a>
+    {% endfor %}
+  </div>
+  {% if current_user.full_access %}
+  <form method="get" style="margin-left:12px;display:flex;align-items:center;gap:8px">
+    {{ keep(['owner']) }}
+    <label for="owner" class="muted" style="font-size:13px;white-space:nowrap">Showing</label>
+    <select id="owner" name="owner" onchange="this.form.submit()" style="height:34px;width:auto">
+      {% if current_user.in_rotation %}<option value="me" {{ 'selected' if owner_param in ('', 'me') }}>Me</option>{% endif %}
+      {% for u in team if u.in_rotation and u.id != current_user.id %}<option value="{{ u.id }}" {{ 'selected' if owner_param == u.id|string }}>{{ u.name }}</option>{% endfor %}
+      <option value="all" {{ 'selected' if owner_param == 'all' or (owner_param == '' and not current_user.in_rotation) }}>Everyone</option>
+    </select>
+  </form>
+  {% endif %}
+</div>
+
+<div class="chips">
+  {% for label, value, key in chips %}
+    {% if key == 'dates' %}{% set rm = url_with(**{'from': None, 'to': None}) %}{% else %}{% set rm = url_with(**{key: None}) %}{% endif %}
+    <span class="chip">{{ label }}: <b>{{ value }}</b><a href="{{ rm }}" aria-label="Remove {{ label }} filter">{{ icon('x', 13) }}</a></span>
+  {% endfor %}
+  <details class="add"><summary>+ Stage</summary>
+    <form class="pop" method="get">{{ keep(['stage']) }}
+      {% set sel = request.args.getlist('stage') %}
+      {% for s in STAGES %}<label class="check"><input type="checkbox" name="stage" value="{{ s }}" {{ 'checked' if s in sel }}> <span class="pill {{ s|stage_class }}">{{ s }}</span></label>{% endfor %}
+      <button class="btn primary sm">Apply</button>
+    </form>
+  </details>
+  <details class="add"><summary>+ Source</summary>
+    <form class="pop" method="get">{{ keep(['source']) }}
+      {% for s in sources %}<label class="check"><input type="radio" name="source" value="{{ s }}" {{ 'checked' if request.args.get('source') == s }}> {{ s }}</label>{% endfor %}
+      <button class="btn primary sm">Apply</button>
+    </form>
+  </details>
+  <details class="add"><summary>+ Enquiry date</summary>
+    <form class="pop" method="get">{{ keep(['from', 'to']) }}
+      <label class="field">From<input type="date" name="from" value="{{ request.args.get('from', '') }}"></label>
+      <label class="field">To<input type="date" name="to" value="{{ request.args.get('to', '') }}"></label>
+      <button class="btn primary sm">Apply</button>
+    </form>
+  </details>
+  {% if chips or request.args.get('q') %}<a href="{{ url_for('leads.index', view=view, owner=owner_param or None) }}" style="font-weight:500">Clear</a>{% endif %}
+  <div class="grow"></div>
+  <a class="btn sm" href="{{ url_for('leads.quick', **request.args.to_dict(flat=False)) }}">{{ icon('zap', 14) }} Quick update mode</a>
+</div>
+
+<div id="leads-table" class="card" hx-get="{{ request.full_path }}" hx-trigger="leadSaved from:body" hx-select="#leads-table" hx-swap="outerHTML">
+  {% if current_user.full_access %}
+  <form id="bulkbar" method="post" action="{{ url_for('leads.bulk_reassign') }}" hidden style="display:flex;gap:10px;align-items:center;padding:10px 14px;border-bottom:1px solid #EEF0F3;background:#F8FAFF">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <b><span data-n>0</span> selected</b><span class="muted">→ reassign to</span>
+    <select name="owner_id" style="width:auto;height:32px">{% for u in team if u.in_rotation %}<option value="{{ u.id }}">{{ u.name }}</option>{% endfor %}</select>
+    <button class="btn sm primary" formnovalidate>Reassign</button>
+  </form>
+  {% endif %}
+  {% if rows %}
+  <div class="tablewrap">
+  <table class="leads">
+    <thead><tr>
+      {% if current_user.full_access %}<th class="sel-col"><input type="checkbox" id="sel-all" form="bulkbar" aria-label="Select all on this page"></th>{% endif %}
+      <th>Lead</th><th>Phone</th><th>Source</th><th>Stage</th><th>Next action</th><th>Last remark</th>{% if show_owner %}<th>Owner</th>{% endif %}
+    </tr></thead>
+    <tbody>
+    {% for l in rows %}
+      {% set late = l.next_action_at and l.next_action_at < now and l.stage not in finished %}
+      <tr class="lead {{ 'sel' if open_lead == l.id }}" data-id="{{ l.id }}" data-panel="{{ url_for('leads.panel', lead_id=l.id) }}" {{ 'data-open' if open_lead == l.id }}>
+        {% if current_user.full_access %}<td class="sel-col"><input type="checkbox" name="ids" value="{{ l.id }}" form="bulkbar" aria-label="Select {{ l.name }}"></td>{% endif %}
+        <td class="lcol"><div class="lname">{{ l.name }}</div><div class="small muted">{% if l.yoa %}YOA {{ l.yoa }} · {% endif %}{{ l.last_enquiry_at|day }}</div></td>
+        <td class="pcol"><span class="phone tn">{{ l.phone|phone }}</span><button class="copy" data-copy="{{ l.phone }}" aria-label="Copy number">{{ icon('copy', 13, '#30363F') }}</button>
+          {% if l.enquiry_count > 1 or (l.stage == 'DNP' and l.attempts) or l.repeat_unseen or (l.reopened_at and l.stage == 'Untouched') %}<div style="display:flex;gap:4px;margin-top:3px">{% if l.enquiry_count > 1 %}<span class="badge b-blue" title="Enquired {{ l.enquiry_count }} times">×{{ l.enquiry_count }}</span>{% endif %}{% if l.stage == 'DNP' and l.attempts %}<span class="badge b-orange">{{ l.attempts }} {{ 'try' if l.attempts == 1 else 'tries' }}</span>{% endif %}{% if l.repeat_unseen %}<span class="badge b-solid">Repeat enquiry</span>{% endif %}{% if l.reopened_at and l.stage == 'Untouched' %}<span class="badge b-grey">Reopened</span>{% endif %}</div>{% endif %}</td>
+        <td class="src">{{ l.sources|map('src')|join(' · ') }}</td>
+        <td><span class="pill {{ l.stage|stage_class }}">{{ l.stage }}</span></td>
+        <td>{% if l.next_action_at %}<span class="next {{ 'late' if late }}">{{ 'Overdue · ' if late }}{{ l.next_action_at|when }}{% if l.reminder_on %} <span title="In Google Calendar">{{ icon('bell', 13, '#1F4FD1') }}</span>{% endif %}</span>{% else %}<span class="next none">—</span>{% endif %}</td>
+        <td><div class="remark" title="{{ l.last_remark or '' }}">{{ l.last_remark or ('New lead' if l.stage == 'Untouched' else '—') }}</div></td>
+        {% if show_owner %}<td style="font-size:13px">{{ l.owner.name if l.owner else 'Unassigned' }}</td>{% endif %}
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  <div class="foot">
+    <span>Showing {{ (page - 1) * page_size + 1 }}–{{ (page - 1) * page_size + rows|length }} of {{ '{:,}'.format(total) }}</span>
+    <span style="display:flex;gap:8px;align-items:center">
+      {% if page > 1 %}<a class="btn sm" href="{{ url_with(page=page - 1) }}">Previous</a>{% endif %}
+      <span>Page {{ page }} of {{ pages }}</span>
+      {% if page < pages %}<a class="btn sm" href="{{ url_with(page=page + 1) }}">Next</a>{% endif %}
+    </span>
+  </div>
+  {% else %}
+  <div class="empty"><b>No leads here</b>{% if chips or request.args.get('q') %}Try removing a filter.{% elif view in ('overdue', 'repeat') %}Nothing needs attention — nice.{% else %}New leads arrive with the 10 AM sync.{% endif %}</div>
+  {% endif %}
+</div>
+
+<div class="panel-shade"></div>
+<aside class="panel" aria-label="Lead details"><div id="panel"></div></aside>
+{% endblock %}

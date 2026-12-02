@@ -1,0 +1,73 @@
+# Render Blueprint: one click creates the website, the database and the scheduled jobs (all in Singapore).
+# Secrets (Claude key, Gmail app password) are added afterwards in the "dbmci-crm-env" environment group.
+envVarGroups:
+  - name: dbmci-crm-env
+    envVars:
+      - key: SHEET_ID
+        value: 1J86WcgVMRTPO7yaaW3n_xykcIOZf2MltW0Zwp4VqIZo
+      - key: ANTHROPIC_MODEL
+        value: claude-sonnet-5-5
+      - key: MAIL_FROM_NAME
+        value: DBMCI CRM
+      - key: PYTHON_VERSION
+        value: 3.12.8
+
+services:
+  - type: web
+    name: dbmci-crm
+    runtime: python
+    region: singapore
+    plan: starter
+    buildCommand: pip install -r requirements.txt
+    preDeployCommand: flask --app wsgi db upgrade
+    startCommand: gunicorn wsgi:app --workers 2 --threads 4 --timeout 120
+    healthCheckPath: /healthz
+    envVars:
+      - fromGroup: dbmci-crm-env
+      - key: DATABASE_URL
+        fromDatabase:
+          name: dbmci-crm-db
+          property: connectionString
+      - key: SECRET_KEY
+        generateValue: true
+      - key: SESSION_COOKIE_SECURE
+        value: "1"
+
+  # 10:00 AM IST every day: pull new rows from the Google Sheet and assign them
+  - type: cron
+    name: dbmci-sheet-sync
+    runtime: python
+    region: singapore
+    plan: starter
+    schedule: "30 4 * * *"
+    buildCommand: pip install -r requirements.txt
+    startCommand: flask --app wsgi sync
+    envVars:
+      - fromGroup: dbmci-crm-env
+      - key: DATABASE_URL
+        fromDatabase:
+          name: dbmci-crm-db
+          property: connectionString
+
+  # 7:00 PM IST every day: AI objection & pattern summary for the last 7 days
+  - type: cron
+    name: dbmci-ai-summary
+    runtime: python
+    region: singapore
+    plan: starter
+    schedule: "30 13 * * *"
+    buildCommand: pip install -r requirements.txt
+    startCommand: flask --app wsgi ai-summary
+    envVars:
+      - fromGroup: dbmci-crm-env
+      - key: DATABASE_URL
+        fromDatabase:
+          name: dbmci-crm-db
+          property: connectionString
+
+databases:
+  - name: dbmci-crm-db
+    region: singapore
+    plan: basic-256mb
+    databaseName: dbmci_crm
+    user: dbmci

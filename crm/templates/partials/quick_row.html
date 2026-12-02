@@ -1,0 +1,28 @@
+{% from "_icons.html" import icon %}
+{% set f_stage = form.get('stage') or lead.stage %}
+{% set f_next = form.get('next_at') if form.get('next_at') is not none else (lead.next_action_at|dtinput) %}
+<form class="qrow {{ 'saved' if saved }}" id="q-{{ lead.id }}" data-stage-form hx-post="{{ url_for('leads.quick_save', lead_id=lead.id) }}" hx-target="this" hx-swap="outerHTML">
+  <div style="min-width:0"><div class="lname" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ lead.name }}</div>
+    <div class="small muted">{{ lead.stage }}{% if lead.attempts %} · {{ lead.attempts }} {{ 'try' if lead.attempts == 1 else 'tries' }}{% endif %}{% if lead.enquiry_count > 1 %} · ×{{ lead.enquiry_count }}{% endif %}</div>
+    {% if error %}<div class="small" style="color:#9B2C2C;font-weight:600">{{ error }}</div>{% elif saved %}<div class="small" style="color:#1C6338;font-weight:600">✓ Saved</div>{% elif ai %}<div class="small" style="color:#1F4FD1;font-weight:600">AI filled — check, then Save</div>{% endif %}
+  </div>
+  <span class="phone tn">{{ lead.phone|phone }}</span>
+  {% if editable %}
+  <div class="qstages" role="radiogroup" aria-label="Outcome for {{ lead.name }}">
+    {% for s in ['DNP', 'Interested', 'Callback', 'Not Interested', 'Buy Later', 'Closed', 'Lost', 'Other'] %}
+    <input type="radio" name="stage" id="q{{ lead.id }}-{{ loop.index }}" value="{{ s }}" {{ 'checked' if s == f_stage }}><label for="q{{ lead.id }}-{{ loop.index }}">{{ s }}</label>
+    {% endfor %}
+    {% if f_stage == 'Untouched' %}<input type="radio" name="stage" value="Untouched" checked hidden>{% endif %}
+  </div>
+  <input type="text" name="remark" value="{{ form.get('remark', '') }}" placeholder="{{ lead.last_remark or 'Remark' }}" aria-label="Remark for {{ lead.name }}">
+  <div><input type="datetime-local" name="next_at" value="{{ f_next }}" aria-label="Next call for {{ lead.name }}" data-when>
+    <label class="check small" data-when style="font-size:12px;margin-top:4px"><input type="checkbox" name="reminder" {{ 'checked' if (form.get('reminder') == 'on' if form else lead.reminder_on) }} style="width:14px;height:14px"> Google Calendar</label></div>
+  <div style="display:flex;gap:4px">
+    <input type="hidden" name="mode" value="quick">
+    <button type="button" class="btn sm soft" data-ai-fill style="padding:0 8px" title="AI fill (Ctrl+Enter)" hx-post="{{ url_for('ai.fill', lead_id=lead.id) }}" hx-include="closest form" hx-target="closest form" hx-swap="outerHTML">AI</button>
+    <button class="btn sm primary" style="padding:0 10px">Save</button>
+  </div>
+  {% else %}
+  <span class="small muted" style="grid-column:span 4">View only — {{ lead.owner.name if lead.owner else 'unassigned' }}'s lead</span>
+  {% endif %}
+</form>

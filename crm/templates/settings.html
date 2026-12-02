@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% block title %}Settings · DBMCI CRM{% endblock %}
+{% block main %}
+<div class="page" style="display:flex;flex-direction:column;gap:18px">
+  <h1>Settings</h1>
+
+  <form method="post" class="section">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="section" value="sources">
+    <h2>Lead sources</h2>
+    <div class="small muted">Which tab of the Google Sheet holds each source. Use the tab's <b>gid</b> (the number after <code>gid=</code> in the address bar when that tab is open) — or its exact tab name. The sheet must be shared as “Anyone with the link can view”. Columns read: DATE, Name, MAIL ID, NUMBER, YOA.</div>
+    {% for name, ref in tab_rows %}
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+      <label class="field">Source name<input type="text" name="src_name_{{ loop.index0 }}" value="{{ name }}" placeholder="e.g. Performance Marketing"></label>
+      <label class="field">Tab gid or name<input type="text" name="src_tab_{{ loop.index0 }}" value="{{ ref }}" placeholder="e.g. 954242281"></label>
+    </div>
+    {% endfor %}
+    <label class="field" style="width:320px">DATE column format
+      <select name="date_order"><option value="DMY" {{ 'selected' if date_order != 'MDY' }}>Day first — 02/12/2026 = 2 Dec</option><option value="MDY" {{ 'selected' if date_order == 'MDY' }}>Month first — 12/02/2026 = 2 Dec</option></select></label>
+    <div><button class="btn primary">Save sources</button></div>
+  </form>
+
+  <form method="post" class="section">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="section" value="demo">
+    <h2>Demo mask</h2>
+    <label class="check"><input type="checkbox" name="demo_mask" {{ 'checked' if mask }}> Hide phone numbers and emails on every screen (for screen-sharing). “Copy” buttons still copy the real number.</label>
+    <div><button class="btn primary">Save</button></div>
+  </form>
+
+  <form method="post" class="section">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="section" value="closing">
+    <h2>Closing email to the customer</h2>
+    <label class="check"><input type="checkbox" name="enabled" {{ 'checked' if closing_enabled }}> Send this email when a lead is moved to <b>Closed</b> (only once per lead, only if they have an email)</label>
+    <label class="field">Subject<input type="text" name="subject" value="{{ closing_subject }}"></label>
+    <label class="field">Message — <span class="muted" style="font-weight:400">{name} becomes the lead's name</span><textarea name="body" rows="7">{{ closing_body }}</textarea></label>
+    <div><button class="btn primary">Save</button></div>
+  </form>
+
+  <div class="card">
+    <div style="padding:14px 16px;font-weight:700">Recent emails</div>
+    <table class="plain"><thead><tr><th>When</th><th>Type</th><th>To</th><th>Subject</th><th>Status</th></tr></thead><tbody>
+    {% for e in emails %}<tr><td>{{ e.created_at|stamp }}</td><td>{{ e.kind|title }}</td><td>{{ e.to|email }}</td><td>{{ e.subject }}</td>
+      <td>{% if e.status == 'sent' %}Sent{% else %}<span style="color:#9B2C2C;font-weight:600" title="{{ e.error }}">{{ e.status|title }}</span><div class="small muted">{{ e.error }}</div>{% endif %}</td></tr>
+    {% else %}<tr><td colspan="5" class="muted">No emails yet.</td></tr>{% endfor %}
+    </tbody></table>
+  </div>
+</div>
+{% endblock %}

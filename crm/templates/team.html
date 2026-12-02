@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% block title %}Team · DBMCI CRM{% endblock %}
+{% block main %}
+<div class="page" style="display:flex;flex-direction:column;gap:18px">
+  <h1>Team</h1>
+  <p class="muted" style="margin:0">New leads go round robin, in this order, to everyone marked <b>In rotation</b>. Take someone out of rotation when they're on leave.</p>
+  <div class="card"><table class="plain">
+    <thead><tr><th>Order</th><th>Name</th><th>Email</th><th>Role</th><th>Leads</th><th>Round robin</th><th>Status</th><th></th></tr></thead>
+    <tbody>
+    {% for u in users %}
+    <tr style="{{ 'opacity:.55' if not u.active }}">
+      <td style="white-space:nowrap">
+        <form method="post" action="{{ url_for('admin.team_move', uid=u.id) }}" style="display:inline"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="dir" value="up"><button class="btn sm" style="padding:0 8px" aria-label="Move {{ u.name }} up" {{ 'disabled' if loop.first }}>↑</button></form>
+        <form method="post" action="{{ url_for('admin.team_move', uid=u.id) }}" style="display:inline"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="dir" value="down"><button class="btn sm" style="padding:0 8px" aria-label="Move {{ u.name }} down" {{ 'disabled' if loop.last }}>↓</button></form>
+      </td>
+      <td><b>{{ u.name }}</b>{% if u.id == current_user.id %} <span class="muted">(you)</span>{% endif %}{% if u.must_change_password %}<div class="small muted">hasn't set a password yet</div>{% endif %}</td>
+      <td>{{ u.email }}</td>
+      <td>
+        <form method="post" action="{{ url_for('admin.team_role', uid=u.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <select name="role" onchange="this.form.submit()" style="height:32px;width:auto" {{ 'disabled' if u.id == current_user.id }} aria-label="Role for {{ u.name }}">
+            {% for k, v in roles.items() %}<option value="{{ k }}" {{ 'selected' if u.role == k }}>{{ v }}</option>{% endfor %}
+          </select></form></td>
+      <td class="tn">{{ counts.get(u.id, 0) }}</td>
+      <td><form method="post" action="{{ url_for('admin.team_toggle', uid=u.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="field" value="in_rotation">
+        <button class="btn sm {{ 'soft' if u.in_rotation }}" {{ 'disabled' if not u.active }}>{{ 'In rotation' if u.in_rotation else 'Out of rotation' }}</button></form></td>
+      <td><form method="post" action="{{ url_for('admin.team_toggle', uid=u.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="field" value="active">
+        <button class="btn sm" {{ 'disabled' if u.id == current_user.id }}>{{ 'Active' if u.active else 'Deactivated' }}</button></form></td>
+      <td><form method="post" action="{{ url_for('admin.team_reset', uid=u.id) }}" onsubmit="return confirm('Give {{ u.name }} a new temporary password?')"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn sm">Reset password</button></form></td>
+    </tr>
+    {% endfor %}
+    </tbody></table></div>
+
+  <form method="post" action="{{ url_for('admin.team_add') }}" class="section">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <h2>Add a person</h2>
+    <div style="display:grid;grid-template-columns:1fr 1.4fr 1fr auto;gap:12px;align-items:end">
+      <label class="field">Name<input type="text" name="name" required></label>
+      <label class="field">Work email<input type="email" name="email" required></label>
+      <label class="field">Role<select name="role">{% for k, v in roles.items() %}<option value="{{ k }}" {{ 'selected' if k == 'agent' }}>{{ v }}</option>{% endfor %}</select></label>
+      <button class="btn primary">Add</button>
+    </div>
+    <div class="small muted">They get a temporary password shown once here, and must change it on first sign-in.</div>
+  </form>
+</div>
+{% endblock %}

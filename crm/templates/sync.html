@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% block title %}Sync · DBMCI CRM{% endblock %}
+{% block main %}
+<div class="page" style="display:flex;flex-direction:column;gap:18px">
+  <div class="bar">
+    <h1>Sync from Google Sheet</h1>
+    <div class="grow"></div>
+    <form method="post" action="{{ url_for('admin.sync_run') }}" onsubmit="this.querySelector('button').disabled=true;this.querySelector('.spin').style.display='inline-block'">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button class="btn primary" {{ 'disabled' if not configured }}>{{ icon('sync', 16, '#fff') }} Pull now <span class="spin"></span></button>
+    </form>
+  </div>
+  <p class="muted" style="margin:0">New rows are pulled automatically every day at <b>10:00 AM IST</b>, de-duplicated by phone number and shared out by round robin. Use <b>Pull now</b> for leads that arrive later in the day. A row is only ever processed once.</p>
+  {% if not configured %}<div class="err">No sheet tabs are set up yet. Add them in <a href="{{ url_for('admin.settings_page') }}">Settings → Lead sources</a>.</div>{% endif %}
+
+  {% if latest %}
+  <div class="section">
+    <div class="bar"><h2>Latest sync</h2><span class="muted">{{ latest.started_at|stamp }} · {{ 'by ' ~ latest.user.name if latest.user else 'scheduled' }}</span>
+      {% if latest.status == 'ok' %}<span class="badge" style="background:#E3F3EA;color:#1C6338">OK</span>{% else %}<span class="badge b-red">{{ latest.status|title }}</span>{% endif %}</div>
+    {% if latest.status == 'error' %}<div class="err">{{ latest.error }}</div>{% endif %}
+    {% set s = latest.stats %}
+    {% if s %}
+    <div class="grid4">
+      <div class="stat"><div class="muted small">Rows read</div><div class="v tn">{{ s.rows_read.values()|sum }}</div><div class="small muted">{% for k, v in s.rows_read.items() %}{{ k|src }} {{ v }}{{ ' · ' if not loop.last }}{% endfor %}</div></div>
+      <div class="stat"><div class="muted small">New leads</div><div class="v tn">{{ s.new_leads }}</div><div class="small muted">from {{ s.new_rows }} new rows</div></div>
+      <div class="stat"><div class="muted small">Merged duplicates</div><div class="v tn">{{ s.merged }}</div><div class="small muted">{{ s.reopened }} reopened · {{ s.repeat_alerts }} owner alerts</div></div>
+      <div class="stat"><div class="muted small">Import issues</div><div class="v tn" style="{{ 'color:#9B2C2C' if s.issues }}">{{ s.issues }}</div><div class="small muted">{{ s.skipped }} skipped (stage Other){% if s.unassigned %} · {{ s.unassigned }} unassigned{% endif %}</div></div>
+    </div>
+    {% endif %}
+  </div>
+  {% endif %}
+
+  {% if issues %}
+  <div class="card">
+    <div style="padding:14px 16px;font-weight:700">Import issues in the latest sync <span class="muted" style="font-weight:400">— fix these in the sheet; they were not turned into leads</span></div>
+    <table class="plain"><thead><tr><th>Tab</th><th>Row</th><th>Name</th><th>Number as typed</th><th>Problem</th></tr></thead><tbody>
+    {% for i in issues %}<tr><td>{{ i.tab }}</td><td class="tn">{{ i.row_number }}</td><td>{{ i.raw_name }}</td><td class="tn">{{ i.raw_phone or '—' }}</td><td>{{ i.reason }}</td></tr>{% endfor %}
+    </tbody></table>
+  </div>
+  {% endif %}
+
+  <div class="card">
+    <div style="padding:14px 16px;font-weight:700">History</div>
+    <table class="plain"><thead><tr><th>When</th><th>How</th><th>Status</th><th>New</th><th>Merged</th><th>Reopened</th><th>Alerts</th><th>Issues</th></tr></thead><tbody>
+    {% for r in runs %}<tr><td>{{ r.started_at|stamp }}</td><td>{{ r.user.name if r.user else 'Scheduled' }}</td>
+      <td>{% if r.status == 'ok' %}OK{% else %}<span style="color:#9B2C2C;font-weight:600" title="{{ r.error }}">{{ r.status|title }}</span>{% endif %}</td>
+      <td class="tn">{{ r.stats.get('new_leads', '—') }}</td><td class="tn">{{ r.stats.get('merged', '—') }}</td><td class="tn">{{ r.stats.get('reopened', '—') }}</td><td class="tn">{{ r.stats.get('repeat_alerts', '—') }}</td><td class="tn">{{ r.stats.get('issues', '—') }}</td></tr>
+    {% else %}<tr><td colspan="8" class="muted">No syncs yet.</td></tr>{% endfor %}
+    </tbody></table>
+  </div>
+</div>
+{% endblock %}

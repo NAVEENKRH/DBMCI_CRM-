@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}Quick update · DBMCI CRM{% endblock %}
+{% block main %}
+<div class="bar">
+  <a class="btn sm" href="{{ back }}">← Back to leads</a>
+  <h1>Quick update</h1>
+  <span class="muted">{{ labels[view] }}{% for label, value, key in chips %} · {{ label }}: {{ value }}{% endfor %} · {{ total }} lead{{ '' if total == 1 else 's' }}{% if total > rows|length %} (first {{ rows|length }} shown){% endif %}</span>
+  {% if demo_mask %}<span class="demo-badge">Demo mask ON</span>{% endif %}
+</div>
+<p class="muted" style="margin:0">After a calling session, set each lead's outcome here. Each row saves on its own — press <b>Save</b> (or Enter in the remark box). Type a remark and press <b>AI</b> to fill the stage and time for you.</p>
+<div class="card" style="overflow-x:auto">
+  <div class="qrow" style="font-size:12px;color:#5F6675;text-transform:uppercase;letter-spacing:.04em;font-weight:600;border-bottom:1px solid #EEF0F3">
+    <span>Lead</span><span>Phone</span><span>Outcome</span><span>Remark</span><span>Next call</span><span></span>
+  </div>
+  {% for lead in rows %}
+    {% set editable = can_edit(current_user, lead) %}{% set error = none %}{% set saved = false %}{% set form = {} %}
+    {% include "partials/quick_row.html" %}
+  {% else %}
+  <div class="empty"><b>No leads in this view</b>Go back and pick another tab or filter.</div>
+  {% endfor %}
+</div>
+{% endblock %}

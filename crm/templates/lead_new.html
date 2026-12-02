@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}Add lead · DBMCI CRM{% endblock %}
+{% block main %}
+<div class="page" style="max-width:620px;display:flex;flex-direction:column;gap:16px">
+  <div class="bar"><a class="btn sm" href="{{ url_for('leads.index') }}">← Leads</a><h1>Add a lead</h1></div>
+  {% if error %}<div class="err" role="alert">{{ error }}</div>{% endif %}
+  <form method="post" class="section">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label class="field">Name<input type="text" name="name" value="{{ form.get('name', '') }}" required autofocus></label>
+    <label class="field">Phone (10-digit mobile)<input type="text" name="phone" value="{{ form.get('phone', '') }}" inputmode="numeric" required></label>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+      <label class="field">Email<input type="email" name="email" value="{{ form.get('email', '') }}"></label>
+      <label class="field">YOA<input type="text" name="yoa" value="{{ form.get('yoa', '') }}"></label>
+    </div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+      <label class="field">Source<select name="source">{% for s in sources %}<option {{ 'selected' if form.get('source') == s }}>{{ s }}</option>{% endfor %}</select></label>
+      {% if current_user.full_access %}
+      <label class="field">Assign to<select name="owner_id">{% for u in team if u.in_rotation or u.id == current_user.id %}<option value="{{ u.id }}" {{ 'selected' if u.id == current_user.id }}>{{ u.name }}</option>{% endfor %}</select></label>
+      {% else %}<div class="muted small" style="align-self:end">It will be assigned to you.</div>{% endif %}
+    </div>
+    <div><button class="btn primary">Add lead</button></div>
+  </form>
+</div>
+{% endblock %}

@@ -1,0 +1,87 @@
+{% from "_icons.html" import icon %}
+{% set f_stage = form.get('stage') or lead.stage %}
+{% set f_remark = form.get('remark', '') %}
+{% set f_next = form.get('next_at') if form.get('next_at') is not none else (lead.next_action_at|dtinput) %}
+{% set f_rem = (form.get('reminder') == 'on') if form else lead.reminder_on %}
+{% set f_tags = ai.tags if ai else (form.getlist('tags') if form.getlist is defined else form.get('tags', lead.tags)) or lead.tags %}
+<div class="pbody">
+  <div class="phead">
+    <div style="flex:1;min-width:0">
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+        <h1 style="font-size:20px">{{ lead.name }}</h1>
+        <span class="pill {{ lead.stage|stage_class }}">{{ lead.stage }}</span>
+        {% if lead.enquiry_count > 1 %}<span class="badge b-blue">Enquired {{ lead.enquiry_count }}×</span>{% endif %}
+      </div>
+      <div class="muted" style="font-size:13px;margin-top:6px">
+        {% if lead.yoa %}YOA {{ lead.yoa }} · {% endif %}{% if lead.email %}{{ lead.email|email }} · {% endif %}{{ lead.sources|map('src')|join(', ') }} · Owner {{ lead.owner.name if lead.owner else 'nobody' }}{% if lead.attempts %} · {{ lead.attempts }} DNP {{ 'try' if lead.attempts == 1 else 'tries' }}{% endif %}
+      </div>
+    </div>
+    <button class="btn sm" data-close-panel aria-label="Close" style="padding:0 8px">{{ icon('x', 16) }}</button>
+  </div>
+
+  <div class="bignum">
+    <span class="tn">{{ lead.phone|phone }}</span>
+    <button class="copy" data-copy="{{ lead.phone }}" aria-label="Copy phone number">{{ icon('copy', 16, '#30363F') }}</button>
+  </div>
+
+  {% if error %}<div class="err" role="alert">{{ error }}</div>{% endif %}
+  {% if ai %}<div class="note">AI filled the highlighted fields from your remark. Check them, then press <b>Save</b> — nothing is saved yet.</div>{% endif %}
+
+  {% if editable %}
+  <form class="section" data-stage-form hx-post="{{ url_for('leads.update', lead_id=lead.id) }}" hx-target="#panel" hx-swap="innerHTML">
+    <div style="font-size:13px;font-weight:600;color:#4A5160">Stage</div>
+    <div class="stages {{ 'ai-hl' if ai and ai.stage != lead.stage }}" role="radiogroup" aria-label="Stage" style="border-radius:10px">
+      {% for s in STAGES %}<input type="radio" name="stage" id="st-{{ loop.index }}" value="{{ s }}" {{ 'checked' if s == f_stage }}><label for="st-{{ loop.index }}">{{ s }}</label>{% endfor %}
+    </div>
+    <label class="field">Remark
+      <textarea name="remark" class="{{ 'ai-hl' if ai }}" placeholder="What happened on the call? e.g. “busy in OPD, call tomorrow after 4, fee is high” — then press AI fill">{{ f_remark }}</textarea>
+    </label>
+    {% if f_tags %}<div class="tagrow">{% for t in f_tags %}<span class="badge b-grey">{{ t|replace('_', ' ') }}</span><input type="hidden" name="tags" value="{{ t }}">{% endfor %}<input type="hidden" name="tags_present" value="1"></div>{% endif %}
+    <div style="display:flex;gap:14px;align-items:flex-end;flex-wrap:wrap" data-when>
+      <label class="field" style="width:230px"><span data-when-label>Next follow-up</span><input type="datetime-local" name="next_at" value="{{ f_next }}" class="{{ 'ai-hl' if ai and ai.next_at }}"></label>
+      <label class="check" style="height:38px"><input type="checkbox" name="reminder" {{ 'checked' if f_rem }}> Add to my Google Calendar</label>
+    </div>
+    <div style="display:flex;gap:10px;justify-content:flex-end">
+      <button type="button" class="btn soft" data-ai-fill hx-post="{{ url_for('ai.fill', lead_id=lead.id) }}" hx-include="closest form" hx-target="#panel" hx-swap="innerHTML" title="Ctrl+Enter">
+        {{ icon('spark', 16) }} AI fill <span class="spin"></span></button>
+      <button class="btn primary">Save</button>
+    </div>
+  </form>
+  {% else %}
+  <div class="readonly">View only — assigned to {{ lead.owner.name if lead.owner else 'nobody' }}. You can see this lead but only its owner (or the manager) can change it.</div>
+  {% endif %}
+
+  {% if lead.next_action_at or lead.last_remark %}
+  <div class="small muted">{% if lead.next_action_at %}Next action: <b>{{ lead.next_action_at|when }}</b>{% if lead.cal_owner_id %} · in {{ 'your' if lead.cal_owner_id == current_user.id else (lead.owner.name ~ "'s") }} Google Calendar{% endif %}
+    · <a href="{{ gcal_link(lead) }}" target="_blank" rel="noopener">Add to Google Calendar manually</a>{% endif %}</div>
+  {% endif %}
+
+  {% if editable %}
+  <details class="section" style="gap:12px">
+    <summary style="cursor:pointer;font-weight:600">Edit details{% if current_user.full_access %} · reassign · delete{% endif %}</summary>
+    <form hx-post="{{ url_for('leads.details', lead_id=lead.id) }}" hx-target="#panel" style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+      <label class="field">Name<input type="text" name="name" value="{{ lead.name }}" required></label>
+      <label class="field">YOA<input type="text" name="yoa" value="{{ lead.yoa or '' }}"></label>
+      <label class="field">Email<input type="email" name="email" value="{{ lead.email or '' }}"></label>
+      {% if current_user.full_access %}<label class="field">Phone<input type="text" name="phone" value="{{ lead.phone }}" inputmode="numeric"></label>{% endif %}
+      <div><button class="btn sm">Save details</button></div>
+    </form>
+    {% if current_user.full_access %}
+    <form hx-post="{{ url_for('leads.reassign_one', lead_id=lead.id) }}" hx-target="#panel" style="display:flex;gap:10px;align-items:flex-end">
+      <label class="field" style="flex:1">Owner<select name="owner_id">{% for u in team %}<option value="{{ u.id }}" {{ 'selected' if u.id == lead.owner_id }}>{{ u.name }}{{ '' if u.in_rotation else ' (not in rotation)' }}</option>{% endfor %}</select></label>
+      <button class="btn sm">Reassign</button>
+    </form>
+    <form hx-post="{{ url_for('leads.delete', lead_id=lead.id) }}" hx-confirm="Delete {{ lead.name }} and its whole history? This can't be undone.">
+      <button class="btn sm danger">Delete lead</button>
+    </form>
+    {% endif %}
+  </details>
+  {% endif %}
+
+  <div class="timeline">
+    <div style="font-size:13px;font-weight:600;color:#4A5160">History</div>
+    {% for a in acts %}
+    <div class="t"><span class="when">{{ a.created_at|when }}</span><span>{% if a.user %}<b>{{ a.user.name }}</b> {% endif %}{% if a.kind == 'remark' %}<span class="muted">remark:</span> “{{ a.message }}”{% else %}{{ a.message }}{% endif %}</span></div>
+    {% else %}<div class="muted">No history yet.</div>{% endfor %}
+  </div>
+</div>

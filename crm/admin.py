@@ -1,0 +1,181 @@
+import secrets
+
+from flask import Blueprint, abort, flash, g, redirect, render_template, request, url_for
+from sqlalchemy import func, select
+
+from .auth import full_access_required
+from .extensions import db
+from .models import (AGENT, MANAGER, OPS, ROLE_LABELS, SOURCE_LANDING, SOURCE_MARKETING, EmailLog, ImportIssue,
+                     Lead, SyncRun, User, get_setting, set_setting)
+from .sync import SyncBusy, run_sync
+
+bp = Blueprint("admin", __name__)
+
+
+# ---- sync -----------------------------------------------------------------------------------------
+@bp.get("/sync")
+@full_access_required
+def sync_page():
+    runs = db.session.execute(select(SyncRun).order_by(SyncRun.id.desc()).limit(30)).scalars().all()
+    latest = runs[0] if runs else None
+    issues = []
+    if latest:
+        issues = db.session.execute(select(ImportIssue).where(ImportIssue.sync_run_id == latest.id)
+                                    .order_by(ImportIssue.id)).scalars().all()
+    tabs = get_setting("source_tabs") or {}
+    return render_template("sync.html", runs=runs, latest=latest, issues=issues,
+                           configured=any(str(v).strip() for v in tabs.values()))
+
+
+@bp.post("/sync/run")
+@full_access_required
+def sync_run():
+    try:
+        run = run_sync("manual", g.user)
+    except SyncBusy:
+        flash("A sync is already running. Give it a few seconds and refresh.", "error")
+        return redirect(url_for(".sync_page"))
+    if run.status == "ok":
+        s = run.stats
+        flash(f"Sync done: {s.get('new_leads', 0)} new leads, {s.get('reopened', 0)} reopened, "
+              f"{s.get('merged', 0)} merged, {s.get('issues', 0)} import issues.")
+    else:
+        flash(f"Sync failed: {run.error}", "error")
+    return redirect(url_for(".sync_page"))
+
+
+# ---- team -----------------------------------------------------------------------------------------
+def _temp_password():
+    return "dbmci-" + secrets.token_urlsafe(6)
+
+
+@bp.get("/team")
+@full_access_required
+def team_page():
+    users = db.session.execute(select(User).order_by(User.rotation_order, User.id)).scalars().all()
+    counts = dict(db.session.execute(select(Lead.owner_id, func.count()).group_by(Lead.owner_id)).all())
+    agents = [u for u in users if u.active]
+    return render_template("team.html", users=users, counts=counts, roles=ROLE_LABELS, agents=agents)
+
+
+@bp.post("/team/add")
+@full_access_required
+def team_add():
+    f = request.form
+    email = f.get("email", "").strip().lower()
+    name = f.get("name", "").strip()
+    role = f.get("role") if f.get("role") in (MANAGER, OPS, AGENT) else AGENT
+    if not name or "@" not in email:
+        flash("Add a name and an email.", "error")
+        return redirect(url_for(".team_page"))
+    if db.session.execute(select(User).where(func.lower(User.email) == email)).scalar_one_or_none():
+        flash("Someone already uses that email.", "error")
+        return redirect(url_for(".team_page"))
+    pw = _temp_password()
+    order = (db.session.execute(select(func.max(User.rotation_order))).scalar() or 0) + 1
+    u = User(name=name, email=email, role=role, in_rotation=(role != MANAGER), rotation_order=order,
+             must_change_password=True)
+    u.set_password(pw)
+    db.session.add(u)
+    db.session.commit()
+    flash(f"Added {name}. Temporary password: {pw} — share it privately; they must change it on first login.", "secret")
+    return redirect(url_for(".team_page"))
+
+
+def _user(uid):
+    u = db.session.get(User, uid)
+    if not u:
+        abort(404)
+    return u
+
+
+@bp.post("/team/<int:uid>/toggle")
+@full_access_required
+def team_toggle(uid):
+    u = _user(uid)
+    field = request.form.get("field")
+    if field == "in_rotation":
+        u.in_rotation = not u.in_rotation
+        flash(f"{u.name} is now {'in' if u.in_rotation else 'out of'} the round robin.")
+    elif field == "active":
+        if u.id == g.user.id:
+            flash("You can't deactivate yourself.", "error")
+            return redirect(url_for(".team_page"))
+        u.active = not u.active
+        if not u.active:
+            u.in_rotation = False
+        flash(f"{u.name} is now {'active' if u.active else 'deactivated'}.")
+    db.session.commit()
+    return redirect(url_for(".team_page"))
+
+
+@bp.post("/team/<int:uid>/role")
+@full_access_required
+def team_role(uid):
+    u = _user(uid)
+    role = request.form.get("role")
+    if role in (MANAGER, OPS, AGENT) and u.id != g.user.id:
+        u.role = role
+        db.session.commit()
+        flash(f"{u.name} is now {ROLE_LABELS[role]}.")
+    return redirect(url_for(".team_page"))
+
+
+@bp.post("/team/<int:uid>/reset-password")
+@full_access_required
+def team_reset(uid):
+    u = _user(uid)
+    pw = _temp_password()
+    u.set_password(pw)
+    u.must_change_password = True
+    db.session.commit()
+    flash(f"New temporary password for {u.name}: {pw} — share it privately.", "secret")
+    return redirect(url_for(".team_page"))
+
+
+@bp.post("/team/<int:uid>/move")
+@full_access_required
+def team_move(uid):
+    users = db.session.execute(select(User).order_by(User.rotation_order, User.id)).scalars().all()
+    idx = next(i for i, u in enumerate(users) if u.id == uid)
+    j = idx - 1 if request.form.get("dir") == "up" else idx + 1
+    if 0 <= j < len(users):
+        users[idx], users[j] = users[j], users[idx]
+    for i, u in enumerate(users):
+        u.rotation_order = i
+    db.session.commit()
+    return redirect(url_for(".team_page"))
+
+
+# ---- settings -------------------------------------------------------------------------------------
+@bp.route("/settings", methods=["GET", "POST"])
+@full_access_required
+def settings_page():
+    if request.method == "POST":
+        section = request.form.get("section")
+        f = request.form
+        if section == "sources":
+            tabs = {}
+            for i in range(6):
+                name, ref = f.get(f"src_name_{i}", "").strip(), f.get(f"src_tab_{i}", "").strip()
+                if name:
+                    tabs[name] = ref
+            set_setting("source_tabs", tabs)
+            set_setting("date_order", "MDY" if f.get("date_order") == "MDY" else "DMY")
+        elif section == "closing":
+            set_setting("closing_email_enabled", f.get("enabled") == "on")
+            set_setting("closing_email_subject", f.get("subject", "").strip())
+            set_setting("closing_email_body", f.get("body", "").strip())
+        elif section == "demo":
+            set_setting("demo_mask", f.get("demo_mask") == "on")
+        db.session.commit()
+        flash("Settings saved.")
+        return redirect(url_for(".settings_page"))
+    tabs = get_setting("source_tabs") or {SOURCE_MARKETING: "0", SOURCE_LANDING: "954242281"}
+    rows = list(tabs.items()) + [("", "")] * max(0, 4 - len(tabs))
+    emails = db.session.execute(select(EmailLog).order_by(EmailLog.id.desc()).limit(25)).scalars().all()
+    return render_template("settings.html", tab_rows=rows, date_order=get_setting("date_order"),
+                           closing_enabled=get_setting("closing_email_enabled"),
+                           closing_subject=get_setting("closing_email_subject"),
+                           closing_body=get_setting("closing_email_body"), mask=get_setting("demo_mask"),
+                           emails=emails)

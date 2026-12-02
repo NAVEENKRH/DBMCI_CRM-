@@ -1,0 +1,41 @@
+{% from "_icons.html" import icon %}<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}DBMCI CRM{% endblock %}</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="icon" href="{{ url_for('static', filename='favicon.svg') }}" type="image/svg+xml">
+<link rel="stylesheet" href="{{ url_for('static', filename='app.css') }}">
+<script src="{{ url_for('static', filename='htmx.min.js') }}"></script>
+</head>
+<body hx-headers='{"X-CSRFToken": "{{ csrf_token() }}"}'>
+<div class="app">
+  <nav class="side" aria-label="Main">
+    <div class="brand"><div class="logo">D</div>DBMCI CRM</div>
+    <div class="nav">
+      <a href="{{ url_for('leads.index') }}" class="{{ 'on' if request.blueprint == 'leads' }}">{{ icon('leads') }} Leads</a>
+      {% if current_user.full_access %}
+      <a href="{{ url_for('admin.sync_page') }}" class="{{ 'on' if request.endpoint and request.endpoint.startswith('admin.sync') }}">{{ icon('sync') }} Sync</a>
+      <a href="{{ url_for('ai.insights') }}" class="{{ 'on' if request.endpoint and request.endpoint.startswith('ai.') }}">{{ icon('spark') }} AI Insights</a>
+      <a href="{{ url_for('admin.team_page') }}" class="{{ 'on' if request.endpoint and request.endpoint.startswith('admin.team') }}">{{ icon('team') }} Team</a>
+      <a href="{{ url_for('admin.settings_page') }}" class="{{ 'on' if request.endpoint == 'admin.settings_page' }}">{{ icon('gear') }} Settings</a>
+      {% endif %}
+    </div>
+    <div class="me">
+      <div class="avatar">{{ current_user.initials }}</div>
+      <div style="font-size:13px;line-height:1.3;flex:1;min-width:0"><div style="font-weight:600">{{ current_user.name }}</div><div class="muted">{{ current_user.role_label }}</div></div>
+      <form method="post" action="{{ url_for('auth.logout') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn sm" title="Sign out" style="padding:0 8px">Sign out</button></form>
+    </div>
+  </nav>
+  <main class="main">
+    {% with msgs = get_flashed_messages(with_categories=true) %}{% for cat, m in msgs %}<div class="flash {{ cat if cat != 'message' }}" role="status">{{ m }}</div>{% endfor %}{% endwith %}
+    {% block main %}{% endblock %}
+  </main>
+</div>
+<div class="toasts" id="toasts" aria-live="polite"></div>
+<script src="{{ url_for('static', filename='app.js') }}"></script>
+</body>
+</html>
