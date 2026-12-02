@@ -71,3 +71,4 @@ databases:
     plan: 0.1c-256mb
     databaseName: dbmci_crm
     user: dbmci
+    ipAllowList: []  # no connections from the internet; only our Render services can reach it
