@@ -20,6 +20,7 @@ class Config:
     SESSION_COOKIE_SECURE = os.environ.get("SESSION_COOKIE_SECURE", "0") == "1"
     PERMANENT_SESSION_LIFETIME = 60 * 60 * 12
     WTF_CSRF_TIME_LIMIT = None
+    MAX_CONTENT_LENGTH = 5 * 1024 * 1024
 
     SHEET_ID = os.environ.get("SHEET_ID", "1J86WcgVMRTPO7yaaW3n_xykcIOZf2MltW0Zwp4VqIZo")
     APP_BASE_URL = os.environ.get("APP_BASE_URL") or os.environ.get("RENDER_EXTERNAL_URL") or "http://localhost:5000"

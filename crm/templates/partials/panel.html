@@ -13,7 +13,7 @@
         {% if lead.enquiry_count > 1 %}<span class="badge b-blue">Enquired {{ lead.enquiry_count }}×</span>{% endif %}
       </div>
       <div class="muted" style="font-size:13px;margin-top:6px">
-        {% if lead.yoa %}YOA {{ lead.yoa }} · {% endif %}{% if lead.email %}{{ lead.email|email }} · {% endif %}{{ lead.sources|map('src')|join(', ') }} · Owner {{ lead.owner.name if lead.owner else 'nobody' }}{% if lead.attempts %} · {{ lead.attempts }} DNP {{ 'try' if lead.attempts == 1 else 'tries' }}{% endif %}
+        {% if lead.yoa %}YOA {{ lead.yoa }} · {% endif %}{% if lead.email %}{{ lead.email|email }} · {% endif %}{{ lead.sources|map('src')|join(', ') }} · Owner {{ lead.owner.name if lead.owner else 'nobody' }}{% if lead.attempts %} · {{ lead.attempts }} unanswered call{{ '' if lead.attempts == 1 else 's' }}{% endif %}
       </div>
     </div>
     <button class="btn sm" data-close-panel aria-label="Close" style="padding:0 8px">{{ icon('x', 16) }}</button>

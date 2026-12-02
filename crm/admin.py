@@ -179,3 +179,22 @@ def settings_page():
                            closing_subject=get_setting("closing_email_subject"),
                            closing_body=get_setting("closing_email_body"), mask=get_setting("demo_mask"),
                            emails=emails)
+
+
+@bp.post("/settings/import-history")
+@full_access_required
+def import_history_route():
+    from .history_import import import_history
+    f = request.files.get("file")
+    if not f or not f.filename.lower().endswith(".csv"):
+        flash("Choose the call_history.csv file first.", "error")
+        return redirect(url_for(".settings_page"))
+    try:
+        stats = import_history(f.read().decode("utf-8-sig"), g.user)
+    except (ValueError, UnicodeDecodeError) as e:
+        db.session.rollback()
+        flash(f"Couldn't import: {e}", "error")
+        return redirect(url_for(".settings_page"))
+    flash(f"Imported past call work for {stats['updated']} leads. {stats['not_found']} rows had no matching lead "
+          f"(run Pull now first), {stats['already_imported']} were already imported.")
+    return redirect(url_for(".settings_page"))

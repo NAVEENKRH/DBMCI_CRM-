@@ -35,6 +35,13 @@
     <div><button class="btn primary">Save</button></div>
   </form>
 
+  <form method="post" action="{{ url_for('admin.import_history_route') }}" enctype="multipart/form-data" class="section">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <h2>Import past call work</h2>
+    <div class="small muted">One-time: brings in owner, stage, follow-up date and call remarks from the old call sheet for leads that are already in the CRM (matched by phone number). Run <b>Pull now</b> first. Running it again skips leads already imported.</div>
+    <div style="display:flex;gap:12px;align-items:center"><input type="file" name="file" accept=".csv" required><button class="btn primary">Import</button></div>
+  </form>
+
   <div class="card">
     <div style="padding:14px 16px;font-weight:700">Recent emails</div>
     <table class="plain"><thead><tr><th>When</th><th>Type</th><th>To</th><th>Subject</th><th>Status</th></tr></thead><tbody>

@@ -206,3 +206,20 @@ def test_closing_email_off_by_default_and_once(app, team, sheet):
     maybe_send_closing_email(l)  # SMTP not configured -> logged as skipped, not marked sent
     assert db.session.query(EmailLog).filter_by(kind="closing").count() == 1
     assert l.closing_email_sent_at is None
+
+
+def test_history_import_sets_owner_stage_remarks_once(app, team, sheet):
+    from crm.history_import import import_history
+    sheet.add("111", "01/11/2026", "Dr A", "919000000001")
+    sheet.add("111", "02/11/2026", "Dr B", "9000000002")
+    run_sync("manual", fetch=sheet)
+    csv_text = ("phone,owner,stage,reason,fu,remarks,enquiry_date\n"
+                "919000000001,Sathish,Interested,,2026-12-05T11:00,sk- dnp || sk- wants rank booster,2026-11-01\n"
+                "9000000002,Siva,Other,Already a pro user,,,2026-11-02\n"
+                "9999999999,Siva,DNP,,,x,2026-11-02\n")
+    stats = import_history(csv_text, team["Naveen"])
+    assert stats == {"rows": 3, "updated": 2, "not_found": 1, "already_imported": 0, "unknown_owner": 0}
+    a, b = lead("9000000001"), lead("9000000002")
+    assert a.owner.name == "Sathish" and a.stage == INTERESTED and a.next_action_at and a.attempts == 1
+    assert a.last_remark == "sk- wants rank booster" and b.stage == OTHER and b.last_remark == "Already a pro user"
+    assert import_history(csv_text, team["Naveen"])["already_imported"] == 2
