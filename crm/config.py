@@ -31,6 +31,9 @@ class Config:
     SMTP_APP_PASSWORD = os.environ.get("SMTP_APP_PASSWORD", "")
     MAIL_FROM_NAME = os.environ.get("MAIL_FROM_NAME", "DBMCI CRM")
 
+    GOOGLE_SCRIPT_URL = os.environ.get("GOOGLE_SCRIPT_URL", "").strip()
+    GOOGLE_SCRIPT_SECRET = os.environ.get("GOOGLE_SCRIPT_SECRET", "").strip()
+
     ANTHROPIC_API_KEY = os.environ.get("ANTHROPIC_API_KEY", "")
     ANTHROPIC_MODEL = os.environ.get("ANTHROPIC_MODEL", "claude-sonnet-5-5")
 

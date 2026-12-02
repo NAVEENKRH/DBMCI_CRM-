@@ -213,3 +213,25 @@ def test_email():
         last = db.session.execute(select(EmailLog).order_by(EmailLog.id.desc()).limit(1)).scalar_one()
         flash(f"Test email failed: {last.error}", "error")
     return redirect(url_for(".settings_page"))
+
+
+@bp.post("/settings/test-calendar")
+@full_access_required
+def test_calendar():
+    from datetime import timedelta
+    from . import gscript
+    from .timeutil import fmt_when, now_utc
+    if not gscript.configured():
+        flash("Google script isn't set up yet (GOOGLE_SCRIPT_URL / GOOGLE_SCRIPT_SECRET in Render).", "error")
+        return redirect(url_for(".settings_page"))
+    start = now_utc() + timedelta(minutes=10)
+    try:
+        info = gscript.call("ping")
+        gscript.call("create_event", guest=g.user.email, title="DBMCI CRM test reminder",
+                     start=start.isoformat(), end=(start + timedelta(minutes=15)).isoformat(),
+                     description="Test event from the CRM. You can delete it.")
+        flash(f"Test event created for {fmt_when(start)} by {info.get('account')} and sent to {g.user.email}. "
+              "Check Google Calendar.")
+    except gscript.ScriptError as e:
+        flash(f"Calendar test failed: {e}", "error")
+    return redirect(url_for(".settings_page"))

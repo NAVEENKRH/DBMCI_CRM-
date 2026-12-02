@@ -223,3 +223,44 @@ def test_history_import_sets_owner_stage_remarks_once(app, team, sheet):
     assert a.owner.name == "Sathish" and a.stage == INTERESTED and a.next_action_at and a.attempts == 1
     assert a.last_remark == "sk- wants rank booster" and b.stage == OTHER and b.last_remark == "Already a pro user"
     assert import_history(csv_text, team["Naveen"])["already_imported"] == 2
+
+
+def test_calendar_via_google_script(app, team, sheet, monkeypatch):
+    import crm.gscript as gs
+    calls = []
+    def fake(action, **kw):
+        calls.append((action, kw))
+        return {"ok": True, "id": "evt123@google.com"}
+    monkeypatch.setattr(gs, "call", fake)
+    app.config.update(GOOGLE_SCRIPT_URL="https://script.example", GOOGLE_SCRIPT_SECRET="s")
+    sheet.add("111", "01/12/2026", "Dr A", "9000000001")
+    run_sync("manual", fetch=sheet)
+    l = lead("9000000001")
+    t1 = now_utc() + timedelta(hours=3)
+    apply_update(l, team["Naveen"], CALLBACK, "call evening", t1, reminder=True)
+    assert calls[-1][0] == "create_event" and calls[-1][1]["guest"] == "naveen.kumar@dbmi.edu.in"
+    assert l.cal_uid == "evt123@google.com" and l.cal_owner_id == team["Naveen"].id
+    apply_update(l, team["Naveen"], CALLBACK, "", t1 + timedelta(hours=1), reminder=True)
+    assert calls[-1][0] == "update_event" and calls[-1][1]["id"] == "evt123@google.com"
+    apply_update(l, team["Naveen"], CLOSED, "paid")
+    assert calls[-1] == ("delete_event", {"id": "evt123@google.com"}) and l.cal_owner_id is None
+
+
+def test_failed_calendar_is_retried_on_next_save(app, team, sheet, monkeypatch):
+    import crm.gscript as gs
+    state = {"fail": True}
+    def fake(action, **kw):
+        if state["fail"]:
+            raise gs.ScriptError("Google script said: boom")
+        return {"ok": True, "id": "evt9@google.com"}
+    monkeypatch.setattr(gs, "call", fake)
+    app.config.update(GOOGLE_SCRIPT_URL="https://script.example", GOOGLE_SCRIPT_SECRET="s")
+    sheet.add("111", "01/12/2026", "Dr A", "9000000001")
+    run_sync("manual", fetch=sheet)
+    l = lead("9000000001")
+    t1 = now_utc() + timedelta(hours=3)
+    apply_update(l, team["Naveen"], CALLBACK, "x", t1, reminder=True)
+    assert l.cal_owner_id is None
+    state["fail"] = False
+    apply_update(l, team["Naveen"], CALLBACK, "", t1, reminder=True)
+    assert l.cal_owner_id == team["Naveen"].id and l.cal_uid == "evt9@google.com"

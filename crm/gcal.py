@@ -88,6 +88,44 @@ def _send(lead, owner, method):
                       calendar=(ics, method))
 
 
+def _script_send(lead, owner, method, update):
+    """Create / move / delete a real Google Calendar event through the Apps Script."""
+    from . import gscript
+    base = current_app.config["APP_BASE_URL"].rstrip("/")
+    try:
+        if method == "CANCEL":
+            if lead.cal_uid and "@dbmci-crm" not in lead.cal_uid:
+                gscript.call("delete_event", id=lead.cal_uid)
+            return True
+        start = lead.next_action_at
+        fields = dict(title=f"Call {lead.name} ({lead.stage})", start=start.isoformat(),
+                      end=(start + timedelta(minutes=EVENT_MINUTES)).isoformat(),
+                      description=(f"{lead.stage} — {lead.name}\nPhone: {lead.phone}\n"
+                                   f"Last remark: {lead.last_remark or '—'}\nOpen in CRM: {base}/leads?lead={lead.id}"))
+        if update and lead.cal_uid and "@dbmci-crm" not in lead.cal_uid:
+            try:
+                gscript.call("update_event", id=lead.cal_uid, **fields)
+                return True
+            except gscript.ScriptError:
+                pass  # event was deleted in Calendar: create a fresh one
+        data = gscript.call("create_event", guest=owner.email, **fields)
+        lead.cal_uid = data["id"]
+        return True
+    except gscript.ScriptError as e:
+        current_app.logger.warning("calendar script failed for lead %s: %s", lead.id, e)
+        from .models import EmailLog
+        db.session.add(EmailLog(lead_id=lead.id, to=owner.email, subject=f"Calendar: call {lead.name}",
+                                kind="calendar", status="failed", error=str(e)[:500]))
+        return False
+
+
+def _deliver(lead, owner, method, update=False):
+    from . import gscript
+    if gscript.configured():
+        return _script_send(lead, owner, method, update)
+    return _send(lead, owner, method)
+
+
 def sync_calendar(lead):
     """Bring the owner's Google Calendar in line with the lead. Commits. Never raises."""
     try:
@@ -96,19 +134,21 @@ def sync_calendar(lead):
         if lead.cal_owner_id and (not want or lead.cal_owner_id != lead.owner_id):
             old = db.session.get(User, lead.cal_owner_id)
             if old:
-                ok = _send(lead, old, "CANCEL")
+                ok = _deliver(lead, old, "CANCEL")
                 log_activity(lead, "reminder", f"Google Calendar reminder removed for {old.name}" + ("" if ok else " (email failed)"))
             lead.cal_owner_id, lead.cal_at = None, None
             changed = True
         if want and (lead.cal_owner_id != lead.owner_id or lead.cal_at != lead.next_action_at):
-            if not lead.cal_uid:
+            from . import gscript
+            if not lead.cal_uid and not gscript.configured():
                 lead.cal_uid = f"lead-{lead.id}-{secrets.token_hex(6)}@dbmci-crm"
             owner = db.session.get(User, lead.owner_id)
             update = lead.cal_owner_id == owner.id
-            ok = _send(lead, owner, "REQUEST")
-            lead.cal_owner_id, lead.cal_at = owner.id, lead.next_action_at
+            ok = _deliver(lead, owner, "REQUEST", update)
+            if ok:  # only remember it once it really reached the calendar, so the next save retries
+                lead.cal_owner_id, lead.cal_at = owner.id, lead.next_action_at
             log_activity(lead, "reminder", f"Google Calendar reminder {'moved to' if update else 'sent to ' + owner.name + ' for'} "
-                                           f"{fmt_when(lead.next_action_at)}" + ("" if ok else " — invite email failed, see Settings"))
+                                           f"{fmt_when(lead.next_action_at)}" + ("" if ok else " — FAILED, see Settings → Recent emails; save again to retry"))
             changed = True
         if changed:
             db.session.commit()

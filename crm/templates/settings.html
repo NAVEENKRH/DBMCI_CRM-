@@ -44,7 +44,8 @@
 
   <div class="card">
     <div style="padding:14px 16px;font-weight:700;display:flex;align-items:center;gap:12px">Recent emails
-      <form method="post" action="{{ url_for('admin.test_email') }}" style="margin-left:auto"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn sm">Send me a test email</button></form></div>
+      <form method="post" action="{{ url_for('admin.test_calendar') }}" style="margin-left:auto"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn sm">Send me a test calendar event</button></form>
+      <form method="post" action="{{ url_for('admin.test_email') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn sm">Send me a test email</button></form></div>
     <table class="plain"><thead><tr><th>When</th><th>Type</th><th>To</th><th>Subject</th><th>Status</th></tr></thead><tbody>
     {% for e in emails %}<tr><td>{{ e.created_at|stamp }}</td><td>{{ e.kind|title }}</td><td>{{ e.to|email }}</td><td>{{ e.subject }}</td>
       <td>{% if e.status == 'sent' %}Sent{% else %}<span style="color:#9B2C2C;font-weight:600" title="{{ e.error }}">{{ e.status|title }}</span><div class="small muted">{{ e.error }}</div>{% endif %}</td></tr>

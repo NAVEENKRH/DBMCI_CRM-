@@ -14,12 +14,17 @@ log = logging.getLogger(__name__)
 
 
 def smtp_configured():
+    from . import gscript
     c = current_app.config
-    return bool(c["SMTP_USER"] and c["SMTP_APP_PASSWORD"])
+    return gscript.configured() or bool(c["SMTP_USER"] and c["SMTP_APP_PASSWORD"])
 
 
 def _send_once(to, subject, body, calendar=None):
+    from . import gscript
     c = current_app.config
+    if gscript.configured() and not calendar:
+        gscript.call("send_mail", to=to, subject=subject, body=body, from_name=c["MAIL_FROM_NAME"])
+        return
     msg = EmailMessage()
     msg["From"] = formataddr((c["MAIL_FROM_NAME"], c["SMTP_USER"]))
     msg["To"] = to
