@@ -121,10 +121,14 @@ def _do_sync(run, fetch, alerts, cal_cleanup):
 
     # 1. read every tab
     records = []  # (source, tab_ref, rec)
+    from .demo import due_demo_rows
+    from .timeutil import IST
+    demo = due_demo_rows(now.astimezone(IST).date())
+    demo_phones = {normalize_phone(r.raw_phone) for rs in demo.values() for r in rs}
     known = [SOURCE_MARKETING, SOURCE_LANDING]
     ordered_tabs = sorted(tabs.items(), key=lambda kv: (known.index(kv[0]) if kv[0] in known else 99, kv[0]))
     for source, tab_ref in ordered_tabs:
-        recs = parse_csv(fetch(sheet_id, tab_ref), tab_ref)
+        recs = parse_csv(fetch(sheet_id, tab_ref), tab_ref) + demo.get(source, [])
         stats["rows_read"][source] = len(recs)
         records += [(source, tab_ref, r) for r in recs]
 
@@ -177,7 +181,7 @@ def _do_sync(run, fetch, alerts, cal_cleanup):
             lead = Lead(name=g.first("name") or "Unknown", phone=g.phone, email=g.first("email") or None,
                         yoa=g.first("yoa") or None, stage=UNTOUCHED, owner_id=owner.id if owner else None,
                         assigned_at=now, first_enquiry_at=g.first_at, last_enquiry_at=g.last_at,
-                        enquiry_count=len(g.rows), sources=g.sources)
+                        enquiry_count=len(g.rows), sources=g.sources, is_demo=g.phone in demo_phones)
             lead.owner = owner
             new_leads.append(lead)
             touched.append((lead, g, "new", {"owner": owner}))

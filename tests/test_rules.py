@@ -301,3 +301,25 @@ def test_demo_spread_followups(app, team, sheet):
     assert all(date(2026, 12, 2) <= d <= date(2026, 12, 14) for d in days)
     assert keep.next_action_at.astimezone(IST).date() == date(2026, 12, 20)
     assert all(l.stage in (INTERESTED, CALLBACK, DNP) for l in leads)
+
+
+def test_demo_batch_arrives_with_sync_and_simulated_calls(app, team, sheet, monkeypatch):
+    from datetime import date
+    import crm.demo as demo
+    from crm.timeutil import now_utc as _now
+    today = _now().astimezone(IST).date()
+    demo.schedule_demo_batch(today, 30)
+    demo.schedule_demo_batch(today + timedelta(days=1), 30)  # not yet due
+    run = run_sync("manual", fetch=sheet)
+    assert run.status == "ok" and run.stats["new_leads"] == 30
+    leads = db.session.query(Lead).all()
+    assert all(l.is_demo for l in leads)
+    per = {}
+    for l in leads:
+        per[l.owner.name] = per.get(l.owner.name, 0) + 1
+    assert sorted(per.values()) == [10, 10, 10]
+    assert run_sync("manual", fetch=sheet).stats["new_leads"] == 0  # processed once
+    c = demo.simulate_calling(today)
+    assert c["total"] == 30 and c.get(DNP, 0) > 0
+    sk = [l for l in leads if l.owner.name == "Sathish" and l.stage != UNTOUCHED]
+    assert all(l.last_remark.startswith("sk-") for l in sk)

@@ -168,6 +168,30 @@ def settings_page():
             set_setting("closing_email_body", f.get("body", "").strip())
         elif section == "demo":
             set_setting("demo_mask", f.get("demo_mask") == "on")
+        elif section == "demo_leads":
+            from datetime import date
+            from .demo import schedule_demo_batch
+            try:
+                day, n = date.fromisoformat(f.get("demo_day", "")), max(1, min(90, int(f.get("n") or 30)))
+            except ValueError:
+                flash("Pick a date first.", "error")
+                return redirect(url_for(".settings_page"))
+            schedule_demo_batch(day, n)
+            flash(f"{n} demo enquiries scheduled for {day.strftime('%d %b')}. They come in with the first sync on or after "
+                  f"that day (the 10 AM auto-sync, or Pull now).")
+            return redirect(url_for(".settings_page"))
+        elif section == "demo_calls":
+            from datetime import date
+            from .demo import simulate_calling
+            try:
+                day = date.fromisoformat(f.get("demo_day", ""))
+            except ValueError:
+                flash("Pick a date first.", "error")
+                return redirect(url_for(".settings_page"))
+            c = simulate_calling(day)
+            flash(f"Simulated calling on {c.pop('total')} demo leads from {day.strftime('%d %b')}: "
+                  + ", ".join(f"{v} {k}" for k, v in c.items()) + ".")
+            return redirect(url_for(".settings_page"))
         elif section == "demo_dates":
             from datetime import date
             from .demo import spread_followups
@@ -190,6 +214,7 @@ def settings_page():
                            closing_enabled=get_setting("closing_email_enabled"),
                            closing_subject=get_setting("closing_email_subject"),
                            closing_body=get_setting("closing_email_body"), mask=get_setting("demo_mask"),
+                           demo_batches=get_setting("demo_batches") or [],
                            emails=emails)
 
 
