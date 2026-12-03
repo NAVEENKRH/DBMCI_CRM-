@@ -27,6 +27,13 @@
   </form>
 
   <form method="post" class="section">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="section" value="demo_dates">
+    <h2>Demo prep: move follow-up dates</h2>
+    <div class="small muted">For the demo only. Follow-ups and callbacks that are past due (or have no time) get new times: most on the date you pick, some on the days after, a few left overdue. Stages, owners and remarks don't change, and no calendar invites are sent. Leads already due after that date keep their time.</div>
+    <div style="display:flex;gap:12px;align-items:center"><input type="date" name="demo_day" required><button class="btn">Move dates</button></div>
+  </form>
+
+  <form method="post" class="section">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="section" value="closing">
     <h2>Closing email to the customer</h2>
     <label class="check"><input type="checkbox" name="enabled" {{ 'checked' if closing_enabled }}> Send this email when a lead is moved to <b>Closed</b> (only once per lead, only if they have an email)</label>

@@ -279,3 +279,25 @@ def test_failed_calendar_is_retried_on_next_save(app, team, sheet, monkeypatch):
     state["fail"] = False
     apply_update(l, team["Naveen"], CALLBACK, "", t1, reminder=True)
     assert l.cal_owner_id == team["Naveen"].id and l.cal_uid == "evt9@google.com"
+
+
+def test_demo_spread_followups(app, team, sheet):
+    from datetime import date, datetime
+    from crm.demo import spread_followups
+    for i in range(30):
+        sheet.add("111", "01/11/2026", f"Dr {i}", f"90000001{i:02d}")
+    run_sync("manual", fetch=sheet)
+    leads = db.session.query(Lead).order_by(Lead.id).all()
+    old = datetime(2026, 11, 20, 11, 0, tzinfo=IST)
+    for i, l in enumerate(leads):
+        l.stage = [INTERESTED, CALLBACK, DNP][i % 3]
+        l.next_action_at = old if i % 5 else None
+    keep = leads[0]
+    keep.next_action_at = datetime(2026, 12, 20, 11, 0, tzinfo=IST)
+    db.session.commit()
+    c = spread_followups(date(2026, 12, 4))
+    assert c["total"] == 27 and c["on_day"] > c["ahead"] > 0
+    days = [l.next_action_at.astimezone(IST).date() for l in leads[1:] if l.next_action_at]
+    assert all(date(2026, 12, 2) <= d <= date(2026, 12, 14) for d in days)
+    assert keep.next_action_at.astimezone(IST).date() == date(2026, 12, 20)
+    assert all(l.stage in (INTERESTED, CALLBACK, DNP) for l in leads)

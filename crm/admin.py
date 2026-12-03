@@ -168,6 +168,18 @@ def settings_page():
             set_setting("closing_email_body", f.get("body", "").strip())
         elif section == "demo":
             set_setting("demo_mask", f.get("demo_mask") == "on")
+        elif section == "demo_dates":
+            from datetime import date
+            from .demo import spread_followups
+            try:
+                day = date.fromisoformat(f.get("demo_day", ""))
+            except ValueError:
+                flash("Pick a date first.", "error")
+                return redirect(url_for(".settings_page"))
+            c = spread_followups(day)
+            flash(f"Follow-up times moved for {c['total']} leads: {c['on_day']} due on {day.strftime('%d %b')}, "
+                  f"{c['ahead']} in the days after, {c['overdue']} overdue.")
+            return redirect(url_for(".settings_page"))
         db.session.commit()
         flash("Settings saved.")
         return redirect(url_for(".settings_page"))
