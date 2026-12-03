@@ -21,7 +21,8 @@ def tool_resp(name, data):
 
 
 def text_resp(text):
-    return NS(stop_reason="end_turn", content=[NS(type="text", text=text)])
+    return NS(stop_reason="end_turn", content=[NS(type="text", text=text,
+                                                  model_dump=lambda **k: {"type": "text", "text": text})])
 
 
 @pytest.fixture()
@@ -46,7 +47,7 @@ def test_ai_fill_parses_and_never_saves(app, leads, monkeypatch):
     assert out == {"stage": "Callback", "next_at": tomorrow4, "reminder": True,
                    "remark": "Busy in OPD; call tomorrow 4 PM. Fee concern.", "tags": ["fees", "busy"]}
     assert "9000000000" not in str(seen["messages"])  # phone never sent
-    assert seen["tool_choice"] == {"type": "tool", "name": "fill_lead_update"}
+    assert seen["tool_choice"] == {"type": "auto"}
     db.session.refresh(lead)
     assert lead.stage == "Untouched"  # nothing saved
 
@@ -119,3 +120,11 @@ def test_summary_saves_and_maps_names(app, team, leads, monkeypatch):
 def test_ai_unavailable_without_key(app, leads):
     with pytest.raises(ai.AIUnavailable):
         ai.ai_fill("call tomorrow", leads["9000000000"])
+
+
+def test_ai_fill_nudges_when_model_answers_in_text(app, leads, monkeypatch):
+    calls = iter([text_resp("Sure, here is the update..."),
+                  tool_resp("fill_lead_update", {"stage": "DNP", "next_action_local": None, "reminder": False,
+                                                 "clean_remark": "Did not pick up.", "tags": []})])
+    monkeypatch.setattr(ai, "_call", lambda **kw: next(calls))
+    assert ai.ai_fill("dnp", leads["9000000000"])["stage"] == "DNP"

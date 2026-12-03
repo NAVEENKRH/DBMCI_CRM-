@@ -44,6 +44,19 @@ def _call(timeout=60, **kw):
         raise AIUnavailable("The AI service didn't respond. Try again in a moment — everything else still works.") from e
 
 
+def _call_tool(name, messages, timeout=60, **kw):
+    """Ask Claude to answer by calling one tool. Uses tool_choice=auto (forced tool choice
+    isn't available on every model) and nudges once if it answers in text instead."""
+    resp = _call(timeout=timeout, tool_choice={"type": "auto"}, messages=messages, **kw)
+    for block in resp.content:
+        if getattr(block, "type", None) == "tool_use" and block.name == name:
+            return block.input
+    retry = messages + [{"role": "assistant", "content": [b.model_dump(exclude_none=True) for b in resp.content] or "…"},
+                        {"role": "user", "content": f"Now call the {name} tool with your answer. Do not reply in text."}]
+    resp = _call(timeout=timeout, tool_choice={"type": "auto"}, messages=retry, **kw)
+    return _tool_input(resp, name)
+
+
 def _tool_input(resp, name):
     for block in resp.content:
         if getattr(block, "type", None) == "tool_use" and block.name == name:
@@ -92,10 +105,8 @@ def ai_fill(remark, lead):
     ctx = (f"Current IST time: {now.strftime('%A %d %B %Y, %H:%M')}.\n"
            f"Lead's current stage: {lead.stage}. DNP attempts so far: {lead.attempts}. "
            f"Times enquired: {lead.enquiry_count}.\n\nAgent's remark:\n{remark}")
-    resp = _call(max_tokens=600, system=FILL_SYSTEM, tools=[FILL_TOOL],
-                 tool_choice={"type": "tool", "name": "fill_lead_update"},
-                 messages=[{"role": "user", "content": ctx}])
-    out = _tool_input(resp, "fill_lead_update")
+    out = _call_tool("fill_lead_update", [{"role": "user", "content": ctx}], max_tokens=800,
+                     system=FILL_SYSTEM + "\nAlways answer by calling the fill_lead_update tool.", tools=[FILL_TOOL])
     nxt = out.get("next_action_local")
     if nxt:
         try:
@@ -339,18 +350,18 @@ def generate_summary(days=7, date_from=None, date_to=None, user=None, trigger="m
     partials = []
     for i in range(0, len(lines), BATCH):
         chunk = "\n".join(lines[i:i + BATCH])
-        resp = _call(timeout=150, max_tokens=3000, system=SUMMARY_SYSTEM, tools=[SUMMARY_TOOL],
-                     tool_choice={"type": "tool", "name": "save_summary"},
-                     messages=[{"role": "user", "content": f"Remarks from {d_from:%d %b} to {d_to:%d %b %Y}:\n{chunk}"}])
-        partials.append(_tool_input(resp, "save_summary"))
+        partials.append(_call_tool(
+            "save_summary", [{"role": "user", "content": f"Remarks from {d_from:%d %b} to {d_to:%d %b %Y}:\n{chunk}"}],
+            timeout=150, max_tokens=4000, system=SUMMARY_SYSTEM + "\nAlways answer by calling the save_summary tool.",
+            tools=[SUMMARY_TOOL]))
     if len(partials) == 1:
         content = partials[0]
     else:
-        resp = _call(timeout=150, max_tokens=3000, system=SUMMARY_SYSTEM + "\nYou are merging partial summaries of separate batches: "
-                     "add counts for the same objection together.", tools=[SUMMARY_TOOL],
-                     tool_choice={"type": "tool", "name": "save_summary"},
-                     messages=[{"role": "user", "content": json.dumps(partials)}])
-        content = _tool_input(resp, "save_summary")
+        content = _call_tool(
+            "save_summary", [{"role": "user", "content": json.dumps(partials)}], timeout=150, max_tokens=4000,
+            system=SUMMARY_SYSTEM + "\nYou are merging partial summaries of separate batches: add counts for the same "
+                                    "objection together. Always answer by calling the save_summary tool.",
+            tools=[SUMMARY_TOOL])
 
     ids = [r.get("lead_id") for r in content.get("at_risk", [])]
     names = dict(db.session.execute(select(Lead.id, Lead.name).where(Lead.id.in_(ids))).all()) if ids else {}
