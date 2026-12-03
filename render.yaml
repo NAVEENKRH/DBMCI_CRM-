@@ -20,7 +20,7 @@ services:
     plan: 0.5c-512mb
     buildCommand: pip install -r requirements.txt
     preDeployCommand: flask --app wsgi db upgrade
-    startCommand: gunicorn wsgi:app --workers 2 --threads 4 --timeout 120
+    startCommand: gunicorn wsgi:app --workers 2 --threads 4 --timeout 300
     healthCheckPath: /healthz
     envVars:
       - fromGroup: dbmci-crm-env

@@ -1,6 +1,7 @@
 """Claude-powered features. Phone numbers and email addresses are never sent to the API."""
 import json
 import logging
+import re
 from datetime import date, datetime, timedelta
 
 from flask import current_app, url_for
@@ -21,21 +22,21 @@ class AIUnavailable(Exception):
     pass
 
 
-def _client():
+def _client(timeout=60):
     key = current_app.config["ANTHROPIC_API_KEY"]
     if not key:
         raise AIUnavailable("AI is not set up yet (ANTHROPIC_API_KEY missing).")
     import anthropic
-    return anthropic.Anthropic(api_key=key, timeout=60, max_retries=1)
+    return anthropic.Anthropic(api_key=key, timeout=timeout, max_retries=1)
 
 
 def _model():
     return current_app.config["ANTHROPIC_MODEL"]
 
 
-def _call(**kw):
+def _call(timeout=60, **kw):
     try:
-        return _client().messages.create(model=_model(), **kw)
+        return _client(timeout).messages.create(model=_model(), **kw)
     except AIUnavailable:
         raise
     except Exception as e:  # noqa: BLE001
@@ -308,7 +309,10 @@ the remarks given). Rank objections by count, at most 6. For each, give 1-2 shor
 and 2-3 practical talking points an agent could use on the next call. loss_reasons covers leads now Lost or Not Interested.
 at_risk: Interested or Callback leads that look likely to slip (overdue, gone quiet, objection unresolved), at most 8,
 using the lead_id given. Be concrete and brief."""
-BATCH = 350
+BATCH = 900
+# Remarks that only say the call didn't connect carry no objection information.
+NO_CONTACT = re.compile(r"(dnp|busy|switch|swtch|no incoming|not reachable|out of network|hung|disconn|not picking|"
+                        r"not answering|rnr|ringing|wrong num|^\W*\w{0,3}\W*(so|cb|wa)?\W*$)", re.I)
 
 
 def generate_summary(days=7, date_from=None, date_to=None, user=None, trigger="manual"):
@@ -324,22 +328,25 @@ def generate_summary(days=7, date_from=None, date_to=None, user=None, trigger="m
     if not rows:
         raise AIUnavailable(f"No call remarks between {d_from:%d %b} and {d_to:%d %b} to summarise yet.")
     now = now_utc()
+    rows = [r for r in rows if not NO_CONTACT.search(r[1] or "")]
+    if not rows:
+        raise AIUnavailable("Only 'did not pick up' type remarks in that period — nothing to analyse yet.")
     lines = []
-    for lead_id, msg, at, stage, nxt, tags in rows:
+    for lead_id, msg, at, stage, nxt, tags in rows[-2700:]:
         overdue = " OVERDUE" if nxt and nxt < now and stage not in FINISHED_STAGES else ""
         lines.append(f"[lead {lead_id} | now {stage}{overdue} | {to_ist(at):%d %b}] {msg[:300]}")
 
     partials = []
     for i in range(0, len(lines), BATCH):
         chunk = "\n".join(lines[i:i + BATCH])
-        resp = _call(max_tokens=3000, system=SUMMARY_SYSTEM, tools=[SUMMARY_TOOL],
+        resp = _call(timeout=150, max_tokens=3000, system=SUMMARY_SYSTEM, tools=[SUMMARY_TOOL],
                      tool_choice={"type": "tool", "name": "save_summary"},
                      messages=[{"role": "user", "content": f"Remarks from {d_from:%d %b} to {d_to:%d %b %Y}:\n{chunk}"}])
         partials.append(_tool_input(resp, "save_summary"))
     if len(partials) == 1:
         content = partials[0]
     else:
-        resp = _call(max_tokens=3000, system=SUMMARY_SYSTEM + "\nYou are merging partial summaries of separate batches: "
+        resp = _call(timeout=150, max_tokens=3000, system=SUMMARY_SYSTEM + "\nYou are merging partial summaries of separate batches: "
                      "add counts for the same objection together.", tools=[SUMMARY_TOOL],
                      tool_choice={"type": "tool", "name": "save_summary"},
                      messages=[{"role": "user", "content": json.dumps(partials)}])
