@@ -10,7 +10,7 @@ from crm.models import (CALLBACK, CLOSED, DNP, INTERESTED, OTHER, UNTOUCHED, Act
 from crm.phone import display_phone, normalize_phone
 from crm.sheets import parse_sheet_date
 from crm.sync import run_sync
-from crm.timeutil import now_utc
+from crm.timeutil import IST, now_utc
 
 
 def lead(phone):
@@ -218,11 +218,26 @@ def test_history_import_sets_owner_stage_remarks_once(app, team, sheet):
                 "9000000002,Siva,Other,Already a pro user,,,2026-11-02\n"
                 "9999999999,Siva,DNP,,,x,2026-11-02\n")
     stats = import_history(csv_text, team["Naveen"])
-    assert stats == {"rows": 3, "updated": 2, "not_found": 1, "already_imported": 0, "unknown_owner": 0}
+    assert stats == {"rows": 3, "updated": 2, "refreshed": 0, "unchanged": 0, "worked_in_crm": 0,
+                     "not_found": 1, "unknown_owner": 0}
     a, b = lead("9000000001"), lead("9000000002")
     assert a.owner.name == "Sathish" and a.stage == INTERESTED and a.next_action_at and a.attempts == 1
     assert a.last_remark == "sk- wants rank booster" and b.stage == OTHER and b.last_remark == "Already a pro user"
-    assert import_history(csv_text, team["Naveen"])["already_imported"] == 2
+    assert import_history(csv_text, team["Naveen"])["unchanged"] == 2
+    # a newer export: one more call on A, A moved to Callback; B unchanged
+    newer = csv_text.replace("Interested,,2026-12-05T11:00,sk- dnp || sk- wants rank booster",
+                             "Callback,,2026-12-06T16:00,sk- dnp || sk- wants rank booster || sk- asked to call sat 4pm")
+    stats = import_history(newer, team["Naveen"])
+    assert stats["refreshed"] == 1 and stats["unchanged"] == 1
+    a = lead("9000000001")
+    assert a.stage == CALLBACK and a.last_remark == "sk- asked to call sat 4pm"
+    assert a.next_action_at.astimezone(IST).hour == 16
+    assert db.session.query(Activity).filter_by(lead_id=a.id, kind="remark").count() == 3
+    # once someone works the lead in the CRM, the old sheet no longer overwrites it
+    apply_update(a, team["Sathish"], INTERESTED, "spoke, will pay monday", a.next_action_at, False, [])
+    again = newer.replace("sat 4pm", "sat 4pm || sk- dnp")
+    assert import_history(again, team["Naveen"])["worked_in_crm"] == 1
+    assert lead("9000000001").stage == INTERESTED
 
 
 def test_calendar_via_google_script(app, team, sheet, monkeypatch):

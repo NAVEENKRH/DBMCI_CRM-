@@ -195,8 +195,9 @@ def import_history_route():
         db.session.rollback()
         flash(f"Couldn't import: {e}", "error")
         return redirect(url_for(".settings_page"))
-    flash(f"Imported past call work for {stats['updated']} leads. {stats['not_found']} rows had no matching lead "
-          f"(run Pull now first), {stats['already_imported']} were already imported.")
+    flash(f"Old call sheet imported: {stats['updated']} leads brought in for the first time, {stats['refreshed']} updated "
+          f"with new work, {stats['unchanged']} unchanged, {stats['worked_in_crm']} skipped because they were already "
+          f"worked in the CRM, {stats['not_found']} rows had no matching lead (run Pull now first).")
     return redirect(url_for(".settings_page"))
 
 
